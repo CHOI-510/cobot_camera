@@ -14,12 +14,23 @@ USB_STREAMS = {"side": "side_view", "top": "top_view", "notebook": "notebook_cam
 
 
 @dataclass(frozen=True)
+class Intrinsics:
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+    distortion_model: str
+    coefficients: tuple[float, ...]
+
+
+@dataclass(frozen=True)
 class Frame:
     pixels: np.ndarray
     stamp_ns: int
     captured_at: float
     depth_units: float | None = None
     frame_id: str | None = None
+    intrinsics: Intrinsics | None = None
 
 
 class LatestFrames:
@@ -79,6 +90,24 @@ def realsense_serial(serial, devices, video_sysfs=Path("/sys/class/video4linux")
     return serial or next(iter(serials), "")
 
 
+def realsense_intrinsics(rs, frame):
+    intrinsics = frame.get_profile().as_video_stream_profile().get_intrinsics()
+    model = intrinsics.model
+    coefficients = tuple(float(value) for value in intrinsics.coeffs)
+    if model == rs.distortion.none:
+        distortion_model, coefficients = "plumb_bob", (0.0,) * 5
+    elif model == rs.distortion.brown_conrady:
+        distortion_model = "plumb_bob"
+    elif model == rs.distortion.kannala_brandt4:
+        distortion_model, coefficients = "equidistant", coefficients[:4]
+    else:
+        # These RealSense-specific models are not interchangeable with ROS plumb_bob.
+        distortion_model = f"realsense_{str(model).rsplit('.', 1)[-1]}"
+    return Intrinsics(float(intrinsics.fx), float(intrinsics.fy),
+                      float(intrinsics.ppx), float(intrinsics.ppy),
+                      distortion_model, coefficients)
+
+
 def realsense_frames(rs, serial, width, height, fps, align_depth, stop, put, clock, log):
     pipeline = rs.pipeline()
     config = rs.config()
@@ -92,6 +121,7 @@ def realsense_frames(rs, serial, width, height, fps, align_depth, stop, put, clo
         units = profile.get_device().first_depth_sensor().get_depth_scale()
         log(f"RealSense depth scale {units:g} m/unit; aligned={align_depth}")
         depth_frame_id = "robot_view_optical_frame" if align_depth else "robot_depth_optical_frame"
+        color_intrinsics = depth_intrinsics = None
         while not stop.is_set():
             frameset = pipeline.wait_for_frames(1500)
             stamp_ns, captured_at = clock(), time.monotonic()
@@ -101,11 +131,14 @@ def realsense_frames(rs, serial, width, height, fps, align_depth, stop, put, clo
             depth = frameset.get_depth_frame()
             if not color or not depth:
                 continue
+            if color_intrinsics is None:
+                color_intrinsics = realsense_intrinsics(rs, color)
+                depth_intrinsics = color_intrinsics if align_depth else realsense_intrinsics(rs, depth)
             put(
-                robot_view=Frame(np.asanyarray(color.get_data()).copy(), stamp_ns, captured_at),
-                robot_depth=Frame(
-                    np.asanyarray(depth.get_data()).copy(), stamp_ns, captured_at, units, depth_frame_id
-                ),
+                robot_view=Frame(np.asanyarray(color.get_data()).copy(), stamp_ns, captured_at,
+                                 intrinsics=color_intrinsics),
+                robot_depth=Frame(np.asanyarray(depth.get_data()).copy(), stamp_ns, captured_at,
+                                  units, depth_frame_id, depth_intrinsics),
             )
     finally:
         pipeline.stop()

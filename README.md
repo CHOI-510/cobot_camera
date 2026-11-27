@@ -64,7 +64,13 @@ ROS 이미지는 `BEST_EFFORT / KEEP_LAST 1`입니다. 발행기는 구독자가
 RealSense의 RGB·Depth는 동일 frameset에 동일한 호스트 ROS 수신 시각을 붙입니다.
 Depth의 저장값은 센서 단위이며 미터 환산은 설정 시 출력하는 `m/unit`을 곱합니다.
 기본 Depth는 정렬하지 않은 원본입니다. RGB 픽셀에 맞추려면 `realsense.align_depth: true`를 선택합니다.
-고정 카메라끼리 촬영 시각을 동기화하지는 않습니다. 기하 보정, CameraInfo, TF 및 IMU는 별도 입력이 필요합니다.
+RealSense는 각 영상과 일치하는 `/camera/robot_view/camera_info`, `/camera/robot_depth/camera_info`를 발행합니다.
+두 토픽은 `sensor_msgs/msg/CameraInfo`이고 영상과 동일한 타임스탬프·프레임 ID를 사용합니다.
+`k[0]`, `k[4]`, `k[2]`, `k[5]`는 각각 fx, fy, cx, cy입니다. 보정값은 SDK의 실제 스트림 프로파일에서 읽습니다.
+정렬된 Depth는 RGB 캘리브레이션을 사용합니다. ROS 표준과 바로 호환되지 않는 왜곡 모델은 `realsense_` 접두사를 붙여 구분합니다.
+
+고정 웹캠은 별도 보정이 필요하며 이 패키지는 해당 웹캠의 CameraInfo를 발행하지 않습니다.
+고정 카메라 간 촬영 동기화와 로봇 TF·IMU는 별도 입력이 필요합니다.
 기존 Core 설정에서 손목·측면·비전 입력을 연결할 때는 사용하는 launch의 `camera_topic`, `side_image_topic`, `vision_camera_topic`을 실제 목적에 맞춰 지정합니다.
 
 ## 팀원 노트북에서 수신

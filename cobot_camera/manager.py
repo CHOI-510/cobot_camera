@@ -10,24 +10,41 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CameraInfo, Image
 
 from .capture import LatestFrames, STREAMS, USB_STREAMS, realsense_frames, realsense_serial, usb_frames
 from .udp import parse_targets, stream_video
 
 
+def set_image_metadata(message, stream, frame):
+    sec, nanosec = divmod(frame.stamp_ns, 1_000_000_000)
+    message.header.stamp = Time(sec=sec, nanosec=nanosec)
+    message.header.frame_id = frame.frame_id or f"{stream}_optical_frame"
+    message.height, message.width = frame.pixels.shape[:2]
+
+
 def image_message(stream, frame):
     image = Image()
-    sec, nanosec = divmod(frame.stamp_ns, 1_000_000_000)
-    image.header.stamp = Time(sec=sec, nanosec=nanosec)
-    image.header.frame_id = frame.frame_id or f"{stream}_optical_frame"
-    image.height, image.width = frame.pixels.shape[:2]
+    set_image_metadata(image, stream, frame)
     is_depth = frame.depth_units is not None
     image.encoding = "16UC1" if is_depth else "bgr8"
     image.step = image.width * (2 if is_depth else 3)
     image.is_bigendian = False
     image.data = frame.pixels.astype("<u2", copy=False).tobytes() if is_depth else frame.pixels.tobytes()
     return image
+
+
+def camera_info_message(stream, frame):
+    info = CameraInfo()
+    set_image_metadata(info, stream, frame)
+    intrinsics = frame.intrinsics
+    fx, fy, cx, cy = intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy
+    info.distortion_model = intrinsics.distortion_model
+    info.d = list(intrinsics.coefficients)
+    info.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
+    info.r = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    info.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
+    return info
 
 
 class CameraManager(Node):
@@ -77,6 +94,10 @@ class CameraManager(Node):
             self.publishers_by_stream = {
                 stream: self.create_publisher(Image, f"/camera/{stream}/image_raw", qos)
                 for stream in STREAMS
+            }
+            self.info_publishers = {
+                stream: self.create_publisher(CameraInfo, f"/camera/{stream}/camera_info", qos)
+                for stream in ("robot_view", "robot_depth")
             }
             self.start_worker("ROS images", self.publish_images)
         if enable_udp:
@@ -165,15 +186,18 @@ class CameraManager(Node):
     def publish_images(self):
         while not self.stop.wait(0.01):
             for stream, frame in self.cache.snapshot().items():
-                publisher = self.publishers_by_stream[stream]
-                if not publisher.get_subscription_count():
-                    continue
-                if self._last_published.get(stream) == frame.captured_at:
-                    continue
                 if time.monotonic() - frame.captured_at > 0.5:
                     continue
-                publisher.publish(image_message(stream, frame))
-                self._last_published[stream] = frame.captured_at
+                if frame.intrinsics is not None and stream in self.info_publishers:
+                    self.publish_latest(self.info_publishers[stream], frame, camera_info_message, stream)
+                self.publish_latest(self.publishers_by_stream[stream], frame, image_message, stream)
+
+    def publish_latest(self, publisher, frame, make_message, stream):
+        if self._last_published.get(publisher.topic_name) == frame.captured_at:
+            return
+        if publisher.get_subscription_count():
+            publisher.publish(make_message(stream, frame))
+            self._last_published[publisher.topic_name] = frame.captured_at
 
     def shutdown_workers(self):
         self.stop.set()
