@@ -34,7 +34,10 @@ ls -l /dev/v4l/by-id /dev/v4l/by-path
 `~/camera-streaming.yaml`의 `capture.side_device`, `capture.top_device`, `capture.notebook_device`에 실제 캡처 장치 경로를 입력합니다.
 모델과 일련번호가 같은 웹캠은 고정 USB 포트에 꽂고 `by-path`를 사용합니다.
 노트북 카메라는 **ms-05에서 접근 가능한 로컬 장치**를 뜻합니다.
-빈 값은 그 입력을 끕니다. RealSense가 여러 대 보이면 `realsense.serial`을 지정합니다.
+일반 웹캠의 장치 값이 비어 있으면 해당 입력을 끕니다.
+RealSense의 udev 링크를 쓰는 환경은 `capture.robot_view_device`와 `capture.robot_depth_device`에 각각 RGB와 Depth 경로를 넣습니다.
+지정한 링크를 USB 시리얼로 확인한 후 SDK가 RealSense를 한 번 열어 두 스트림을 함께 읽습니다.
+링크가 아직 없으면 RealSense만 재시도합니다. RealSense 링크 값을 비워 두면 기존 시리얼 선택 방식으로 동작합니다.
 `udp.targets`에는 수신 노트북 IP와 시작 포트를 입력합니다. 예를 들어 `["172.24.2.192:5000"]`입니다.
 대상 목록이 비어 있으면 UDP 송출 없이 ROS 발행을 사용할 수 있습니다.
 

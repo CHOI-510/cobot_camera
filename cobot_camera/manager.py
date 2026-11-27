@@ -12,7 +12,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
 
-from .capture import LatestFrames, STREAMS, USB_STREAMS, realsense_frames, usb_frames
+from .capture import LatestFrames, STREAMS, USB_STREAMS, realsense_frames, realsense_serial, usb_frames
 from .udp import parse_targets, stream_video
 
 
@@ -54,6 +54,10 @@ class CameraManager(Node):
         enabled_devices = [os.path.realpath(device) for device in devices.values() if device]
         if len(enabled_devices) != len(set(enabled_devices)):
             raise ValueError("assign a different device to each webcam")
+        rs_devices = (
+            self.value("capture.robot_view_device", ""),
+            self.value("capture.robot_depth_device", ""),
+        )
         rs_enabled = self.value("realsense.enabled", True)
         rs_options = (
             self.value("realsense.serial", ""),
@@ -93,9 +97,13 @@ class CameraManager(Node):
             except ImportError:
                 self.get_logger().error("pyrealsense2 missing; RealSense RGB and depth disabled")
             else:
-                self.start_worker("RealSense RGB-D", lambda: realsense_frames(
-                    rs, *rs_options, self.stop, self.cache.put, clock, self.get_logger().info
-                ))
+                def capture_realsense():
+                    serial, *profile = rs_options
+                    detected_serial = realsense_serial(serial, rs_devices)
+                    realsense_frames(rs, detected_serial, *profile, self.stop, self.cache.put,
+                                     clock, self.get_logger().info)
+
+                self.start_worker("RealSense RGB-D", capture_realsense)
 
     def start_udp(self):
         targets = self.declare_parameter(

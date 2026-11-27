@@ -9,6 +9,9 @@ camera_manager:
       side_device: ""
       top_device: ""
       notebook_device: ""
+      # Optional udev aliases for identifying the RealSense USB device.
+      robot_view_device: ""
+      robot_depth_device: ""
     realsense:
       enabled: true
       serial: ""

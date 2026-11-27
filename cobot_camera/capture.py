@@ -1,6 +1,7 @@
 """Capture each device in its own worker and share only the latest frames."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Lock
 import time
 
@@ -51,6 +52,31 @@ def usb_frames(device, width, height, fps, stop, emit, clock):
             emit(Frame(pixels, clock(), time.monotonic()))
     finally:
         camera.release()
+
+
+def realsense_serial(serial, devices, video_sysfs=Path("/sys/class/video4linux")):
+    """Resolve configured V4L2 aliases to the USB serial used by librealsense."""
+    resolved_devices = set()
+    serials = set()
+    for device in filter(None, devices):
+        try:
+            video = Path(device).resolve(strict=True)
+            sys_device = (video_sysfs / video.name / "device").resolve(strict=True)
+        except FileNotFoundError as error:
+            raise RuntimeError(f"RealSense device alias unavailable: {device}") from error
+        if video in resolved_devices:
+            raise RuntimeError("RealSense RGB and Depth aliases point to the same V4L2 node")
+        resolved_devices.add(video)
+        for parent in (sys_device, *sys_device.parents):
+            if (parent / "idVendor").is_file() and (parent / "serial").is_file():
+                serials.add((parent / "serial").read_text().strip())
+                break
+        else:
+            raise RuntimeError(f"no USB serial for RealSense alias: {device}")
+
+    if len(serials) > 1 or (serial and serials and serials != {serial}):
+        raise RuntimeError("RealSense aliases and configured serial must identify the same camera")
+    return serial or next(iter(serials), "")
 
 
 def realsense_frames(rs, serial, width, height, fps, align_depth, stop, put, clock, log):
