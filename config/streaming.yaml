@@ -25,10 +25,11 @@ camera_manager:
       # Example: ["172.24.2.192:5000", "172.24.0.48:5000"]
       targets: []
       codec: h264
-      layout: mosaic
-      bitrate: 2500
+      # rgb: top_view, side_view, robot_view on base, base+1 and base+2.
+      layout: rgb
+      bitrate: 1200
       fps: 15
-      tile_width: 320
-      tile_height: 240
+      tile_width: 640
+      tile_height: 480
       stale_seconds: 2.0
       depth_max_m: 3.0

@@ -13,7 +13,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CameraInfo, Image
 
 from .capture import LatestFrames, STREAMS, USB_STREAMS, realsense_frames, realsense_serial, usb_frames
-from .udp import parse_targets, stream_video
+from .udp import UDP_OUTPUTS, parse_targets, stream_video
 
 
 def set_image_metadata(message, stream, frame):
@@ -130,19 +130,19 @@ class CameraManager(Node):
         targets = self.declare_parameter(
             "udp.targets", [], ParameterDescriptor(dynamic_typing=True)
         ).value
-        layout = self.value("udp.layout", "mosaic")
+        layout = self.value("udp.layout", "rgb")
         codec = self.value("udp.codec", "h264")
-        width = self.value("udp.tile_width", 320)
-        height = self.value("udp.tile_height", 240)
+        width = self.value("udp.tile_width", 640)
+        height = self.value("udp.tile_height", 480)
         fps = self.value("udp.fps", 15)
-        bitrate = self.value("udp.bitrate", 2500)
+        bitrate = self.value("udp.bitrate", 1200)
         stale = self.value("udp.stale_seconds", 2.0)
         depth_max = self.value("udp.depth_max_m", 3.0)
         try:
             if not isinstance(targets, list) or not all(isinstance(item, str) for item in targets):
                 raise ValueError("udp.targets must be a list of IPv4:port strings")
-            if codec != "h264" or layout not in ("mosaic", "individual"):
-                raise ValueError("UDP requires H.264 with mosaic or individual layout")
+            if codec != "h264" or layout not in UDP_OUTPUTS:
+                raise ValueError(f"UDP requires H.264 with one of these layouts: {', '.join(UDP_OUTPUTS)}")
             if min(width, height, fps, bitrate, stale, depth_max) <= 0 or width % 4 or height % 2:
                 raise ValueError("UDP settings must be positive, width divisible by 4 and height even")
             destinations = parse_targets(targets, layout)

@@ -52,7 +52,7 @@ ROS만 사용하려면 `enable_udp:=false`, UDP만 사용하려면 `enable_ros:=
 UDP 송출은 ROS 이미지 토픽이나 구독이 없어도 작동합니다. UDP-only를 ROS launch로 실행하는 경우 Jazzy 런타임은 사용합니다.
 실제 동작 중인 카메라의 ROS 토픽을 확인하려면 `ros2 topic hz /camera/robot_view/image_raw` 등을 실행합니다.
 
-| 입력 | ROS 토픽 | 형식 | Individual 기본 포트 |
+| 입력 | ROS 토픽 | 형식 | Individual 모드 포트 |
 | --- | --- | --- | --- |
 | Side RGB | `/camera/side_view/image_raw` | `bgr8` | 5000 |
 | Robot Depth | `/camera/robot_depth/image_raw` | `16UC1` | 5001 |
@@ -85,3 +85,53 @@ python3 ~/Downloads/camera_udp_h264.py view --unicast --codec h264 --port 5000
 `individual`은 대상별 시작 포트부터 표의 순서대로 5개 포트를 씁니다. 예를 들어 시작 포트가 6000이면 Top RGB는 6003입니다.
 Depth의 UDP 화면은 표시를 위해 색상화한 미리보기입니다. 수치 계산에는 ROS Depth를 사용합니다.
 `udp.bitrate`는 출력 스트림 하나당 kbps입니다. 여러 화면을 단순 확인할 때는 mosaic가 인코더 하나만 사용합니다.
+
+## 압축 ROS 영상 미리보기
+
+기본 launch는 손목 Depth에 `/image_raw/compressedDepth`를 추가합니다.
+RGB를 ROS JPEG로도 보려면 `enable_compressed_color:=true`를 추가합니다.
+원본 이미지와 CameraInfo 토픽도 계속 제공하며, 손목의 16비트 Depth는 기본 PNG 압축으로 거리값을 보존합니다.
+압축 경로는 구독자가 연결될 때 로컬 원본 영상을 읽습니다.
+UDP 없이 운영하려면 `enable_udp:=false`, ROS 압축 출력을 끄려면 `enable_compressed:=false`를 추가합니다.
+
+아래 플러그인이 없는 송신·수신 PC에 설치합니다.
+
+```bash
+sudo apt install ros-jazzy-image-transport ros-jazzy-compressed-image-transport \
+  ros-jazzy-compressed-depth-image-transport
+```
+
+팀원은 송신기를 먼저 실행한 다음 rqt에서 활성화한 `/compressed` 또는 `/compressedDepth` 토픽을 선택합니다.
+별도 UDP 포트 없이 기존 ROS 탐색 설정을 사용합니다.
+
+## RGB 세 스트림을 H.264 유니캐스트로 수신
+
+홈의 `~/camera-streaming.yaml`에서 기존 `udp.targets`를 유지하고 `udp` 아래 다음 값을 적용합니다.
+각 RGB 스트림을 640×480, 15 FPS, 목표 1,200 kbps로 인코딩합니다.
+실제 수신 FPS와 비트레이트는 네트워크와 카메라 상태에 따라 달라집니다.
+
+```yaml
+      codec: h264
+      layout: rgb
+      bitrate: 1200
+      fps: 15
+      tile_width: 640
+      tile_height: 480
+```
+
+```bash
+ros2 launch cobot_camera camera_bringup.launch.py \
+  config:="$HOME/camera-streaming.yaml" enable_udp:=true enable_compressed_color:=false
+```
+
+팀원별 시작 포트가 5000이면 탑뷰 5000, 사이드뷰 5001, 손목 컬러 5002를 사용합니다.
+카메라당 인코더 하나를 실행하고 인코딩된 스트림을 모든 목적지로 복제합니다.
+모든 카메라를 볼 경우 목적지 하나당 목표 영상 비트레이트 합계는 3.6 Mbps이며 프로토콜 오버헤드는 별도입니다.
+
+```bash
+python3 ~/Downloads/camera_udp_h264.py view --unicast --codec h264 --port 5000
+```
+
+다른 카메라는 포트를 바꾸고 동시에 보려면 별도 터미널에서 실행합니다.
+손목 거리값은 ROS의 `/camera/robot_depth/image_raw/compressedDepth`로 수신할 수 있습니다.
+원본 ROS 이미지와 RealSense CameraInfo도 발행할 수 있습니다.

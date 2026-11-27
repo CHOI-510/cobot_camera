@@ -8,10 +8,17 @@ import numpy as np
 from .capture import STREAMS
 
 
+UDP_OUTPUTS = {
+    "mosaic": ("mosaic",),
+    "individual": STREAMS,
+    "rgb": ("top_view", "side_view", "robot_view"),
+}
+
+
 def parse_targets(targets, layout):
     addresses = []
     used_ports = set()
-    count = len(STREAMS) if layout == "individual" else 1
+    count = len(UDP_OUTPUTS[layout])
     for target in dict.fromkeys(targets):
         address_text, separator, port_text = target.rpartition(":")
         if not separator:
@@ -63,7 +70,8 @@ def _pipeline(Gst, width, height, fps, bitrate, clients):
 def stream_video(Gst, stop, cache, targets, layout, width, height, fps, bitrate, stale, depth_max_m):
     mosaic = layout == "mosaic"
     output_size = (3 * width, 2 * height) if mosaic else (width, height)
-    output_names = ("mosaic",) if mosaic else STREAMS
+    output_names = UDP_OUTPUTS[layout]
+    tile_names = STREAMS if mosaic else output_names
     pipelines = {}
     try:
         for index, name in enumerate(output_names):
@@ -76,7 +84,7 @@ def stream_video(Gst, stop, cache, targets, layout, width, height, fps, bitrate,
             start = time.monotonic()
             frames = cache.snapshot()
             tiles = {}
-            for name in STREAMS:
+            for name in tile_names:
                 frame = frames.get(name)
                 if frame is not None and start - frame.captured_at > stale:
                     frame = None
