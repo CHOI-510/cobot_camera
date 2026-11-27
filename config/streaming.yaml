@@ -1,0 +1,31 @@
+camera_manager:
+  ros__parameters:
+    capture:
+      width: 640
+      height: 480
+      fps: 15
+      # Use stable paths from /dev/v4l/by-id or /dev/v4l/by-path.
+      # An empty device means this input is disabled.
+      side_device: ""
+      top_device: ""
+      notebook_device: ""
+    realsense:
+      enabled: true
+      serial: ""
+      width: 640
+      height: 480
+      fps: 15
+      # false publishes native depth. true aligns depth onto robot_view pixels.
+      align_depth: false
+    udp:
+      # Empty targets let ROS run without transmitting.
+      # Example: ["172.24.2.192:5000", "172.24.0.48:5000"]
+      targets: []
+      codec: h264
+      layout: mosaic
+      bitrate: 2500
+      fps: 15
+      tile_width: 320
+      tile_height: 240
+      stale_seconds: 2.0
+      depth_max_m: 3.0
